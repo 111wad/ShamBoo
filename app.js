@@ -144,21 +144,114 @@
     });
 
     if (persist) {
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, validId);
-      } catch (_) {}
+      persistThemeEverywhere(validId);
     }
   }
 
-  function loadSavedTheme() {
-    let saved = "oled-black";
+  function readCookieTheme() {
+    try {
+      const match = document.cookie.match(/(?:^|;\s*)shamboo_theme_v1=([^;]+)/);
+      if (match) {
+        const val = decodeURIComponent(match[1]);
+        if (THEMES[val]) return val;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function writeCookieTheme(themeId) {
+    try {
+      document.cookie = `${THEME_STORAGE_KEY}=${encodeURIComponent(themeId)}; max-age=315360000; path=/; SameSite=Lax`;
+    } catch (_) {}
+  }
+
+  function openPrefsDB() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) {
+        reject(new Error("No IndexedDB"));
+        return;
+      }
+      const req = indexedDB.open("shamboo_prefs_db", 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("prefs")) {
+          db.createObjectStore("prefs");
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function writeIDBTheme(themeId) {
+    openPrefsDB()
+      .then((db) => {
+        const tx = db.transaction("prefs", "readwrite");
+        tx.objectStore("prefs").put(themeId, THEME_STORAGE_KEY);
+        tx.oncomplete = () => db.close();
+      })
+      .catch(() => {});
+  }
+
+  function readIDBTheme() {
+    return openPrefsDB().then(
+      (db) =>
+        new Promise((resolve) => {
+          const tx = db.transaction("prefs", "readonly");
+          const req = tx.objectStore("prefs").get(THEME_STORAGE_KEY);
+          req.onsuccess = () => {
+            db.close();
+            const val = req.result;
+            resolve(typeof val === "string" && THEMES[val] ? val : null);
+          };
+          req.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        })
+    );
+  }
+
+  function persistThemeEverywhere(themeId) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeId);
+    } catch (_) {}
+    writeCookieTheme(themeId);
+    writeIDBTheme(themeId);
+    if (navigator.storage && typeof navigator.storage.persist === "function") {
+      navigator.storage.persist().catch(() => {});
+    }
+  }
+
+  function getSyncSavedTheme() {
     try {
       const raw = localStorage.getItem(THEME_STORAGE_KEY);
       if (raw && THEMES[raw]) {
-        saved = raw;
+        return raw;
       }
     } catch (_) {}
-    applyTheme(saved, false);
+    return readCookieTheme();
+  }
+
+  function loadSavedTheme() {
+    const syncSaved = getSyncSavedTheme();
+    if (syncSaved) {
+      applyTheme(syncSaved, false);
+      // Asegurar que las 3 capas de almacenamiento estén sincronizadas
+      persistThemeEverywhere(syncSaved);
+      return;
+    }
+
+    applyTheme("oled-black", false);
+
+    // Si localStorage y cookie estaban vacíos, comprobar respaldo en IndexedDB
+    readIDBTheme()
+      .then((idbSaved) => {
+        if (idbSaved && idbSaved !== currentThemeId) {
+          applyTheme(idbSaved, true);
+        }
+      })
+      .catch(() => {});
   }
 
   // --- 2. Panel lateral deslizable desde cualquiera de los dos laterales ---
@@ -588,6 +681,19 @@
     if (document.visibilityState === "visible") {
       requestScreenWakeLock();
       updateDisplay(false);
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    const saved = getSyncSavedTheme();
+    if (saved && saved !== currentThemeId) {
+      applyTheme(saved, false);
+    }
+  });
+
+  window.addEventListener("storage", (e) => {
+    if (e.key === THEME_STORAGE_KEY && e.newValue && THEMES[e.newValue] && e.newValue !== currentThemeId) {
+      applyTheme(e.newValue, false);
     }
   });
 

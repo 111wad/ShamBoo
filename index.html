@@ -20,14 +20,31 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
-  <!-- Aplicar tema guardado antes del primer pintado para evitar destellos -->
+  <!-- Aplicar tema guardado (localStorage o cookie) antes del primer pintado para evitar destellos -->
   <script>
-    try {
-      const savedTheme = localStorage.getItem("shamboo_theme_v1");
-      if (savedTheme) {
-        document.documentElement.setAttribute("data-theme", savedTheme);
+    (function () {
+      var META_COLORS = {
+        "oled-black": "#000000",
+        "oled-sky-yellow": "#000000",
+        "green-purple": "#3D1D66",
+        "original": "#D59DCE"
+      };
+      var saved = null;
+      try {
+        saved = localStorage.getItem("shamboo_theme_v1");
+      } catch (_) {}
+      if (!saved || !META_COLORS[saved]) {
+        try {
+          var match = document.cookie.match(/(?:^|;\s*)shamboo_theme_v1=([^;]+)/);
+          if (match) saved = decodeURIComponent(match[1]);
+        } catch (_) {}
       }
-    } catch (_) {}
+      if (saved && META_COLORS[saved]) {
+        document.documentElement.setAttribute("data-theme", saved);
+        var meta = document.getElementById("meta-theme-color");
+        if (meta) meta.setAttribute("content", META_COLORS[saved]);
+      }
+    })();
   </script>
 
   <link rel="stylesheet" href="./styles.css">

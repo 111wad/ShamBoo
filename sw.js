@@ -1,4 +1,4 @@
-const CACHE_NAME = "shamboo-pwa-v2";
+const CACHE_NAME = "shamboo-pwa-v3";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
@@ -28,7 +28,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_NAME)
+            .filter((key) => key.startsWith("shamboo-pwa-") && key !== CACHE_NAME)
             .map((key) => caches.delete(key))
         )
       )
