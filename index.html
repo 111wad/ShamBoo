@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>ShamBoo</title>
+  <meta name="description" content="Cronómetro minimalista para la ducha. Mantiene la pantalla encendida sin cortar tu música.">
+
+  <!-- Configuración iOS Web App (Pantalla completa como app nativa) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ShamBoo">
+  <meta name="theme-color" content="#D59DCE">
+  <meta name="format-detection" content="telephone=no">
+
+  <!-- Iconos -->
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- MeshGradient 3x3 idéntico al de SwiftUI -->
+  <canvas id="mesh-bg" class="mesh-canvas" aria-hidden="true"></canvas>
+
+  <main class="app-shell">
+    <!-- Aviso discreto solo en navegador móvil (se oculta automáticamente al abrir desde Pantalla de Inicio) -->
+    <div id="install-hint" class="install-hint" hidden>
+      <span class="install-hint-text">
+        Pulsa <strong>Compartir</strong> y <strong>Añadir a pantalla de inicio</strong> para usarla como app
+      </span>
+      <button id="dismiss-hint" class="install-hint-close" type="button" aria-label="Cerrar aviso">✕</button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- Cronómetro principal -->
+    <div class="timer-container">
+      <output id="timer-display" class="timer-display" role="timer" aria-live="off" aria-label="Tiempo">
+        <span class="char">0</span><span class="char">0</span><span class="char colon">:</span><span class="char">0</span><span class="char">0</span>
+      </output>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- Controles Liquid Glass (GlassEffectContainer) -->
+    <div class="glass-container">
+      <button id="reset-btn" class="glass-btn glass-regular" type="button" disabled>
+        <span class="btn-label">Reiniciar</span>
+      </button>
+
+      <button id="toggle-btn" class="glass-btn glass-prominent is-mint" type="button">
+        <span id="toggle-label" class="btn-label">Iniciar</span>
+      </button>
+    </div>
+  </main>
+
+  <!-- Disparador háptico nativo para Safari iOS 18+ (no reproduce audio ni interfiere con Spotify) -->
+  <div class="ios-haptic-hook" aria-hidden="true">
+    <input id="haptic-switch" type="checkbox" switch tabindex="-1">
+    <label id="haptic-label" for="haptic-switch"></label>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
