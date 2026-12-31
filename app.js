@@ -1,25 +1,47 @@
 (() => {
   "use strict";
 
-  // Paleta exacta de ContentView.swift
-  const PALETTE = {
-    purple: [0xc7, 0x9d, 0xe3],
-    pink: [0xe3, 0x9d, 0xb9],
-    lime: [0xb9, 0xe3, 0x9d],
-    mint: [0x9d, 0xe3, 0xc7],
+  // Configuración visual de los 4 temas (matrices 3x3 sobre [0,1]x[0,1])
+  const THEMES = {
+    "oled-black": {
+      metaColor: "#000000",
+      grid: null, // Apaga el canvas por completo: negro OLED #000000 puro
+    },
+    "oled-sky-yellow": {
+      // Celeste pastel y amarillo pastel flotando suavemente por encima de una capa negra OLED (#000000)
+      metaColor: "#000000",
+      grid: [
+        [[58, 146, 194], [28, 78, 108], [0, 0, 0]],
+        [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
+        [[0, 0, 0], [84, 76, 36], [146, 134, 68]],
+      ],
+    },
+    "green-purple": {
+      // Verde esmeralda/menta y morado
+      metaColor: "#3D1D66",
+      grid: [
+        [[91, 36, 145], [37, 168, 110], [110, 47, 176]],
+        [[44, 194, 126], [62, 28, 102], [53, 201, 134]],
+        [[122, 56, 194], [36, 158, 103], [81, 32, 132]],
+      ],
+    },
+    original: {
+      // ShamBooBackground original de ContentView.swift
+      metaColor: "#D59DCE",
+      grid: [
+        [[0xc7, 0x9d, 0xe3], [0xe3, 0x9d, 0xb9], [0xc7, 0x9d, 0xe3]],
+        [[0x9d, 0xe3, 0xc7], [0xb9, 0xe3, 0x9d], [0x9d, 0xe3, 0xc7]],
+        [[0xe3, 0x9d, 0xb9], [0x9d, 0xe3, 0xc7], [0xb9, 0xe3, 0x9d]],
+      ],
+    },
   };
 
-  // Matriz 3x3 exacta de ShamBooBackground (MeshGradient width: 3, height: 3)
-  const MESH_GRID = [
-    [PALETTE.purple, PALETTE.pink, PALETTE.purple],
-    [PALETTE.mint, PALETTE.lime, PALETTE.mint],
-    [PALETTE.pink, PALETTE.mint, PALETTE.lime],
-  ];
-
   const STORAGE_KEY = "shamboo_timer_state_v1";
+  const THEME_STORAGE_KEY = "shamboo_theme_v1";
   const HINT_DISMISSED_KEY = "shamboo_install_hint_dismissed_v1";
 
   const meshCanvas = document.getElementById("mesh-bg");
+  const metaThemeColor = document.getElementById("meta-theme-color");
   const timerDisplay = document.getElementById("timer-display");
   const resetBtn = document.getElementById("reset-btn");
   const toggleBtn = document.getElementById("toggle-btn");
@@ -28,6 +50,14 @@
   const installHint = document.getElementById("install-hint");
   const dismissHintBtn = document.getElementById("dismiss-hint");
 
+  const themeDrawer = document.getElementById("theme-drawer");
+  const drawerBackdrop = document.getElementById("drawer-backdrop");
+  const drawerCloseBtn = document.getElementById("drawer-close");
+  const edgeLeftBtn = document.getElementById("edge-left");
+  const edgeRightBtn = document.getElementById("edge-right");
+  const themeButtons = Array.from(document.querySelectorAll(".theme-option"));
+
+  let currentThemeId = "oled-black";
   let isRunning = false;
   let accumulatedMs = 0;
   let startedAtMs = null;
@@ -35,7 +65,10 @@
   let lastRenderedText = "00:00";
   let wakeLockSentinel = null;
 
-  // --- 1. Renderizado fiel del MeshGradient 3x3 de SwiftUI ---
+  let drawerOpen = false;
+  let drawerSide = "right"; // "left" o "right"
+
+  // --- 1. Renderizado del MeshGradient / Capa OLED ---
   function smoothstep(t) {
     return t * t * (3 - 2 * t);
   }
@@ -44,8 +77,7 @@
     return a + (b - a) * t;
   }
 
-  function sampleMesh(u, v) {
-    // El grid 3x3 divide [0, 1] x [0, 1] en 2x2 celdas suaves
+  function sampleMesh(grid, u, v) {
     const gx = Math.min(1.999999, Math.max(0, u * 2));
     const gy = Math.min(1.999999, Math.max(0, v * 2));
     const ix = Math.floor(gx);
@@ -53,10 +85,10 @@
     const tx = smoothstep(gx - ix);
     const ty = smoothstep(gy - iy);
 
-    const c00 = MESH_GRID[iy][ix];
-    const c10 = MESH_GRID[iy][ix + 1];
-    const c01 = MESH_GRID[iy + 1][ix];
-    const c11 = MESH_GRID[iy + 1][ix + 1];
+    const c00 = grid[iy][ix];
+    const c10 = grid[iy][ix + 1];
+    const c01 = grid[iy + 1][ix];
+    const c11 = grid[iy + 1][ix + 1];
 
     const r = lerp(lerp(c00[0], c10[0], tx), lerp(c01[0], c11[0], tx), ty);
     const g = lerp(lerp(c00[1], c10[1], tx), lerp(c01[1], c11[1], tx), ty);
@@ -64,8 +96,13 @@
     return [Math.round(r), Math.round(g), Math.round(b)];
   }
 
-  function renderMeshGradient() {
+  function renderMeshForTheme(themeId) {
     if (!meshCanvas) return;
+    const theme = THEMES[themeId] || THEMES["oled-black"];
+    if (!theme.grid) {
+      return;
+    }
+
     const size = 192;
     meshCanvas.width = size;
     meshCanvas.height = size;
@@ -80,7 +117,7 @@
       const v = y / (size - 1);
       for (let x = 0; x < size; x++) {
         const u = x / (size - 1);
-        const [r, g, b] = sampleMesh(u, v);
+        const [r, g, b] = sampleMesh(theme.grid, u, v);
         data[ptr++] = r;
         data[ptr++] = g;
         data[ptr++] = b;
@@ -90,7 +127,210 @@
     ctx.putImageData(img, 0, 0);
   }
 
-  // --- 2. Screen Wake Lock (pantalla encendida sin tocar la sesión de audio / Spotify) ---
+  function applyTheme(themeId, persist = true) {
+    const validId = THEMES[themeId] ? themeId : "oled-black";
+    currentThemeId = validId;
+
+    document.documentElement.setAttribute("data-theme", validId);
+    if (metaThemeColor) {
+      metaThemeColor.setAttribute("content", THEMES[validId].metaColor);
+    }
+
+    renderMeshForTheme(validId);
+
+    themeButtons.forEach((btn) => {
+      const isSelected = btn.getAttribute("data-theme-id") === validId;
+      btn.setAttribute("aria-checked", isSelected ? "true" : "false");
+    });
+
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, validId);
+      } catch (_) {}
+    }
+  }
+
+  function loadSavedTheme() {
+    let saved = "oled-black";
+    try {
+      const raw = localStorage.getItem(THEME_STORAGE_KEY);
+      if (raw && THEMES[raw]) {
+        saved = raw;
+      }
+    } catch (_) {}
+    applyTheme(saved, false);
+  }
+
+  // --- 2. Panel lateral deslizable desde cualquiera de los dos laterales ---
+  function setDrawerSide(side) {
+    drawerSide = side === "left" ? "left" : "right";
+    themeDrawer.classList.toggle("side-left", drawerSide === "left");
+    themeDrawer.classList.toggle("side-right", drawerSide === "right");
+  }
+
+  function openDrawer(side) {
+    if (side) {
+      setDrawerSide(side);
+    }
+    drawerOpen = true;
+    themeDrawer.style.transform = "";
+    drawerBackdrop.hidden = false;
+    // Forzar reflujo para animar opacidad suavemente
+    void drawerBackdrop.offsetWidth;
+    drawerBackdrop.classList.add("is-visible");
+    themeDrawer.classList.add("is-open");
+    themeDrawer.setAttribute("aria-hidden", "false");
+  }
+
+  function closeDrawer() {
+    drawerOpen = false;
+    themeDrawer.style.transform = "";
+    themeDrawer.classList.remove("is-open");
+    themeDrawer.setAttribute("aria-hidden", "true");
+    drawerBackdrop.classList.remove("is-visible");
+    window.setTimeout(() => {
+      if (!drawerOpen) {
+        drawerBackdrop.hidden = true;
+      }
+    }, 260);
+  }
+
+  function setupEdgeSwipeGestures() {
+    let tracking = false;
+    let engaged = false;
+    let startX = 0;
+    let startY = 0;
+    let activeSide = "right";
+    let mode = "open"; // "open" o "close"
+    let drawerWidth = 300;
+
+    function onTouchStart(e) {
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const vw = window.innerWidth;
+
+      startX = touch.clientX;
+      startY = touch.clientY;
+      engaged = false;
+      drawerWidth = themeDrawer.offsetWidth || Math.min(310, vw * 0.84);
+
+      if (!drawerOpen) {
+        // Ignorar si toca directamente sobre un botón de control inferior salvo arrastre claro
+        const fromLeftEdge = startX <= Math.max(96, vw * 0.28);
+        const fromRightEdge = startX >= vw - Math.max(96, vw * 0.28);
+        if (!fromLeftEdge && !fromRightEdge) {
+          tracking = false;
+          return;
+        }
+        activeSide = fromLeftEdge ? "left" : "right";
+        mode = "open";
+        tracking = true;
+      } else {
+        activeSide = drawerSide;
+        mode = "close";
+        tracking = true;
+      }
+    }
+
+    function onTouchMove(e) {
+      if (!tracking || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (!engaged) {
+        if (Math.abs(dy) > 22 && Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          return;
+        }
+        if (Math.abs(dx) < 14) {
+          return;
+        }
+
+        if (mode === "open") {
+          // Deslizar desde el lateral hacia dentro:
+          // lateral izquierdo -> hacia la derecha (dx > 0)
+          // lateral derecho   -> hacia la izquierda (dx < 0)
+          const inward =
+            (activeSide === "left" && dx > 0) ||
+            (activeSide === "right" && dx < 0);
+          if (!inward) {
+            tracking = false;
+            return;
+          }
+          setDrawerSide(activeSide);
+          drawerBackdrop.hidden = false;
+        } else {
+          // Cerrar deslizando hacia el borde exterior correspondiente
+          const outward =
+            (activeSide === "left" && dx < 0) ||
+            (activeSide === "right" && dx > 0);
+          if (!outward) {
+            return;
+          }
+        }
+
+        engaged = true;
+        themeDrawer.classList.add("is-dragging");
+      }
+
+      if (engaged) {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        let progress = 0; // 0 = cerrado, 1 = abierto
+        if (mode === "open") {
+          const dist = activeSide === "left" ? dx : -dx;
+          progress = Math.min(1, Math.max(0, dist / drawerWidth));
+        } else {
+          const dist = activeSide === "left" ? -dx : dx;
+          progress = Math.min(1, Math.max(0, 1 - dist / drawerWidth));
+        }
+
+        const hiddenOffset = (1 - progress) * 100;
+        const signedPct = activeSide === "left" ? -hiddenOffset : hiddenOffset;
+        themeDrawer.style.transform = `translate3d(${signedPct}%, 0, 0)`;
+        drawerBackdrop.style.opacity = String(progress);
+      }
+    }
+
+    function onTouchEnd(e) {
+      if (!tracking) return;
+      tracking = false;
+
+      if (!engaged) return;
+      themeDrawer.classList.remove("is-dragging");
+      drawerBackdrop.style.opacity = "";
+
+      const touch = e.changedTouches[0];
+      const dx = touch ? touch.clientX - startX : 0;
+
+      if (mode === "open") {
+        const inwardDist = activeSide === "left" ? dx : -dx;
+        if (inwardDist > Math.min(64, drawerWidth * 0.24)) {
+          triggerHaptic();
+          openDrawer(activeSide);
+        } else {
+          closeDrawer();
+        }
+      } else {
+        const outwardDist = activeSide === "left" ? -dx : dx;
+        if (outwardDist > Math.min(56, drawerWidth * 0.2)) {
+          closeDrawer();
+        } else {
+          openDrawer(activeSide);
+        }
+      }
+      engaged = false;
+    }
+
+    document.addEventListener("touchstart", onTouchStart, { passive: true });
+    document.addEventListener("touchmove", onTouchMove, { passive: false });
+    document.addEventListener("touchend", onTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", onTouchEnd, { passive: true });
+  }
+
+  // --- 3. Screen Wake Lock (pantalla encendida sin tocar la sesión de audio / Spotify) ---
   async function requestScreenWakeLock() {
     if (!("wakeLock" in navigator) || document.visibilityState !== "visible") {
       return;
@@ -103,14 +343,10 @@
       wakeLockSentinel.addEventListener("release", () => {
         wakeLockSentinel = null;
       });
-    } catch (_) {
-      // Si el navegador requiere un gesto previo o Ahorro de batería lo bloquea,
-      // se reintentará automáticamente al pulsar Iniciar. Nunca usamos audio/vídeo
-      // silencioso para no pausar ni bajar el volumen de Spotify o Apple Music.
-    }
+    } catch (_) {}
   }
 
-  // --- 3. Respuesta háptica (Safari iOS 18+ Taptic Engine + Android) ---
+  // --- 4. Respuesta háptica ---
   function triggerHaptic() {
     try {
       if (hapticLabel) {
@@ -119,12 +355,10 @@
       if (typeof navigator.vibrate === "function") {
         navigator.vibrate(18);
       }
-    } catch (_) {
-      // Sin soporte háptico: continuar silenciosamente.
-    }
+    } catch (_) {}
   }
 
-  // --- 4. Lógica del cronómetro (exacta con marcas reales Date.now) ---
+  // --- 5. Lógica del cronómetro ---
   function saveState() {
     try {
       localStorage.setItem(
@@ -203,7 +437,6 @@
           node.textContent = ch;
           node.className = ch === ":" ? "char colon" : "char";
           if (animateChanges && ch !== ":") {
-            // Reiniciar animación numericText solo en los dígitos que cambian
             void node.offsetWidth;
             node.classList.add("tick-in");
           }
@@ -216,8 +449,8 @@
 
   function syncControlsUI() {
     toggleLabel.textContent = isRunning ? "Pausar" : "Iniciar";
-    toggleBtn.classList.toggle("is-pink", isRunning);
-    toggleBtn.classList.toggle("is-mint", !isRunning);
+    toggleBtn.classList.toggle("is-running", isRunning);
+    toggleBtn.classList.toggle("is-idle", !isRunning);
     resetBtn.disabled = accumulatedMs === 0 && !isRunning;
   }
 
@@ -283,7 +516,7 @@
     renderTimeText("00:00", true);
   }
 
-  // --- 5. Aviso inteligente para instalar en Pantalla de Inicio (solo móvil fuera de modo standalone) ---
+  // --- 6. Aviso de instalación ---
   function setupInstallHint() {
     if (!installHint || !dismissHintBtn) return;
 
@@ -312,11 +545,37 @@
     });
   }
 
-  // --- 6. Eventos y ciclo de vida (equivalente a scenePhase == .active) ---
+  // --- 7. Eventos ---
   toggleBtn.addEventListener("click", toggle);
   resetBtn.addEventListener("click", reset);
 
-  // Solicitar Wake Lock en el primer toque en pantalla por si el navegador exige gesto de usuario
+  edgeLeftBtn.addEventListener("click", () => {
+    triggerHaptic();
+    openDrawer("left");
+  });
+  edgeRightBtn.addEventListener("click", () => {
+    triggerHaptic();
+    openDrawer("right");
+  });
+  drawerCloseBtn.addEventListener("click", closeDrawer);
+  drawerBackdrop.addEventListener("click", closeDrawer);
+
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-theme-id");
+      if (id) {
+        triggerHaptic();
+        applyTheme(id, true);
+      }
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && drawerOpen) {
+      closeDrawer();
+    }
+  });
+
   document.addEventListener(
     "pointerdown",
     () => {
@@ -333,20 +592,36 @@
   });
 
   // Inicialización
-  renderMeshGradient();
+  loadSavedTheme();
   loadState();
   renderTimeText(formatTime(currentElapsedMs()), false);
   syncControlsUI();
   if (isRunning) {
     startLoop();
   }
+  setupEdgeSwipeGestures();
   requestScreenWakeLock();
   setupInstallHint();
 
-  // Registro de Service Worker para uso offline sin depender de cobertura en el baño
+  // Service Worker con actualización automática limpia al recibir nueva versión
   if ("serviceWorker" in navigator) {
+    let refreshing = false;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (hadController && !refreshing && !isRunning) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      navigator.serviceWorker
+        .register("./sw.js")
+        .then((reg) => {
+          reg.update().catch(() => {});
+        })
+        .catch(() => {});
     });
   }
 })();

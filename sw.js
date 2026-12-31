@@ -1,4 +1,4 @@
-const CACHE_NAME = "shamboo-pwa-v1";
+const CACHE_NAME = "shamboo-pwa-v2";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
@@ -36,22 +36,20 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Estrategia Network-First con respaldo offline inmediato:
+// Siempre descarga los últimos cambios cuando hay conexión y funciona offline si no la hay.
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const networkFetch = fetch(event.request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === "basic") {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === "basic") {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="oled-black">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="ShamBoo">
-  <meta name="theme-color" content="#D59DCE">
+  <meta id="meta-theme-color" name="theme-color" content="#000000">
   <meta name="format-detection" content="telephone=no">
 
   <!-- Iconos -->
@@ -20,11 +20,25 @@
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
   <link rel="manifest" href="./manifest.webmanifest">
 
+  <!-- Aplicar tema guardado antes del primer pintado para evitar destellos -->
+  <script>
+    try {
+      const savedTheme = localStorage.getItem("shamboo_theme_v1");
+      if (savedTheme) {
+        document.documentElement.setAttribute("data-theme", savedTheme);
+      }
+    } catch (_) {}
+  </script>
+
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <!-- MeshGradient 3x3 idéntico al de SwiftUI -->
+  <!-- Fondo MeshGradient / Aurora en Canvas (se apaga por completo en Negro OLED puro) -->
   <canvas id="mesh-bg" class="mesh-canvas" aria-hidden="true"></canvas>
+
+  <!-- Indicadores laterales sutiles para abrir temas deslizando desde izquierda o derecha -->
+  <button id="edge-left" class="edge-handle edge-left" type="button" aria-label="Abrir selector de temas desde la izquierda"></button>
+  <button id="edge-right" class="edge-handle edge-right" type="button" aria-label="Abrir selector de temas desde la derecha"></button>
 
   <main class="app-shell">
     <!-- Aviso discreto solo en navegador móvil (se oculta automáticamente al abrir desde Pantalla de Inicio) -->
@@ -52,11 +66,59 @@
         <span class="btn-label">Reiniciar</span>
       </button>
 
-      <button id="toggle-btn" class="glass-btn glass-prominent is-mint" type="button">
+      <button id="toggle-btn" class="glass-btn glass-prominent is-idle" type="button">
         <span id="toggle-label" class="btn-label">Iniciar</span>
       </button>
     </div>
   </main>
+
+  <!-- Panel lateral deslizable de Temas -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="theme-drawer" class="theme-drawer side-right" aria-label="Selector de temas" aria-hidden="true">
+    <div class="drawer-header">
+      <h2 class="drawer-title">Temas</h2>
+      <button id="drawer-close" class="drawer-close" type="button" aria-label="Cerrar temas">✕</button>
+    </div>
+    <p class="drawer-subtitle">Desliza desde cualquier borde lateral para abrir o cerrar</p>
+
+    <div class="theme-list" role="radiogroup" aria-label="Temas de color">
+      <button class="theme-option" type="button" role="radio" data-theme-id="oled-black" aria-checked="true">
+        <span class="theme-swatch swatch-oled-black" aria-hidden="true"></span>
+        <span class="theme-info">
+          <span class="theme-name">Negro OLED</span>
+          <span class="theme-desc">Negro puro #000000, mínimo brillo</span>
+        </span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+
+      <button class="theme-option" type="button" role="radio" data-theme-id="oled-sky-yellow" aria-checked="false">
+        <span class="theme-swatch swatch-oled-sky-yellow" aria-hidden="true"></span>
+        <span class="theme-info">
+          <span class="theme-name">Celeste y Amarillo</span>
+          <span class="theme-desc">Pastel suave sobre capa negra OLED</span>
+        </span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+
+      <button class="theme-option" type="button" role="radio" data-theme-id="green-purple" aria-checked="false">
+        <span class="theme-swatch swatch-green-purple" aria-hidden="true"></span>
+        <span class="theme-info">
+          <span class="theme-name">Verde y Morado</span>
+          <span class="theme-desc">Degradado esmeralda y violeta</span>
+        </span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+
+      <button class="theme-option" type="button" role="radio" data-theme-id="original" aria-checked="false">
+        <span class="theme-swatch swatch-original" aria-hidden="true"></span>
+        <span class="theme-info">
+          <span class="theme-name">Pastel Original</span>
+          <span class="theme-desc">Lavanda, menta, rosa y lima</span>
+        </span>
+        <span class="theme-check" aria-hidden="true">✓</span>
+      </button>
+    </div>
+  </aside>
 
   <!-- Disparador háptico nativo para Safari iOS 18+ (no reproduce audio ni interfiere con Spotify) -->
   <div class="ios-haptic-hook" aria-hidden="true">
